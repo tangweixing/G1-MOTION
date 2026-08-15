@@ -1,0 +1,12 @@
+__pycache__
+.venv
+node_modules
+dist
+my_project.egg-info
+build
+*.log
+app_tmp
+out
+production
+.vscode
+.codex

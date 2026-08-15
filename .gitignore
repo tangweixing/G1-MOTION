@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Build
+build/
+dist/
+cmake_build/
+install/
+out/
+app_out/
+
+# Logs & caches
+*.log
+wandb/
+logs/
