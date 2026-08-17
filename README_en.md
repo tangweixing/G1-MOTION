@@ -24,16 +24,16 @@ It integrates 7 sub-projects plus all training/inference data, forming a reprodu
 |---|---|---|
 | `GVHMR/` | ① Video pose extraction | World-grounded human motion recovery (gravity-view), outputs SMPL-X pose |
 | `GMR/` | ② Motion retargeting | General motion retargeting, maps human pose onto the G1 robot |
-| `unitree-app-templates/` | ③ Data processing for deploy / ⑨ Deployment | Unitree official deployment architecture (`g1_mimic_demo`) |
 | `IsaacLab/` | ④ Mimic training base | NVIDIA Isaac Lab framework (incl. isaaclab_mimic) |
 | `whole_body_tracking/` | ④ Training task / ⑦ IsaacSim validation | G1 whole-body tracking RL task (rsl_rl), incl. motion artifacts |
-| `rl_sar/` | ⑤ Training execution / ⑧ MuJoCo simulation | Unitree Sim2Real / RL deployment framework |
+| `rl_sar/` | ⑧ MuJoCo simulation (run trained policies) | Unitree Sim2Real simulation & deployment framework |
 | `CSVEditor/` | Motion polishing | G1 motion data visualization & refinement tool (MuJoCo preview, curve editing) |
 | `train_data/` | Data | All data: csv / NPY / pt / onnx / MNN / pkl / videos |
+| `unitree-app-templates/` | ③ Data processing for deploy / ⑨ Real-robot deployment | Unitree official deployment architecture (`g1_mimic_demo`), the final stage of the pipeline |
 
 ## 3. Environment Requirements & Setup
 
-The following operations are performed on a **5090 host** (Ubuntu + NVIDIA GPU).
+The following operations - except ⑨ real-robot deployment - are performed on a **5090 host** (Ubuntu + NVIDIA GPU); step ⑨ runs on the **robot secondary-development edition**.
 
 | Purpose | Recommended env | Notes |
 |---|---|---|
@@ -43,6 +43,7 @@ The following operations are performed on a **5090 host** (Ubuntu + NVIDIA GPU).
 | onnx inspection / MNN conversion | `env_isaaclab` | includes `onnx`, `MNN`, `mnnconvert` |
 | onnxruntime validation | conda env `teleopit` | includes `onnxruntime` |
 | MuJoCo simulation | rl_sar build output | see `rl_sar/build.sh` |
+| Data processing for deploy / ⑨ real-robot deployment | robot secondary-dev edition (ARM64 Ubuntu) + Docker ARM64 builder | see `unitree-app-templates/g1_mimic_demo/README_zh.md`; build with `./install.sh` inside `deploy_template`, or cross-compile via `docker_build_arm64.sh` |
 
 > Each sub-project keeps its original README / install docs — follow those as authoritative. Paths on your host must be adjusted.
 
@@ -85,7 +86,7 @@ python scripts/batch_gmr_pkl_to_csv.py --folder <folder containing GMR output pk
 
 # csv 30Hz → 60Hz (deployment runtime requires 60Hz)
 cd train_data/models_data/csv
-python resample_csv_generic.py --input <input_30hz.csv> --output <output_60hz.csv>   # example; check script args
+python resample_csv_generic.py <input_30hz.csv> <output_60hz.csv> --orig-hz 30 --target-hz 60
 python check_csv_hz.py <output_60hz.csv>   # verify fps
 ```
 
@@ -125,8 +126,8 @@ python scripts/rsl_rl/train.py \
 Export a "clean" MLP ONNX from a checkpoint using `train_data/models_data/export_bow_clean_onnx.py`:
 
 ```bash
-/home/zhoulin/miniconda3/envs/env_isaaclab/bin/python \
-    train_data/models_data/export_bow_clean_onnx.py \
+# run from the repo root, inside an env with torch/onnx (e.g. conda activate env_isaaclab)
+python train_data/models_data/export_bow_clean_onnx.py \
     --checkpoint whole_body_tracking/logs/rsl_rl/<run>/model_XXXX.pt \
     --output train_data/models_data/onnx/<video>_clean.onnx
 ```
@@ -146,9 +147,10 @@ nodes: 9, ops: {'Sub': 1, 'Div': 1, 'Gemm': 4, 'Elu': 3}
 ### ⑥ Data Conversion (onnx→mnn) + MNN/ONNX Consistency Check
 
 ```bash
-/home/zhoulin/miniconda3/envs/env_isaaclab/bin/mnnconvert -f ONNX \
-    --modelFile train_data/models_data/onnx/<video>_clean.onnx \
-    --MNNModel train_data/models_data/MNN/<video>_clean.mnn
+# run from the repo root, inside an env with MNN/mnnconvert (e.g. conda activate env_isaaclab)
+python train_data/models_data/onnx_to_mnn.py \
+    train_data/models_data/onnx/<video>_clean.onnx \
+    train_data/models_data/MNN/<video>_clean.mnn
 ```
 
 **Verify MNN matches ONNX:**
@@ -303,3 +305,19 @@ This repository integrates the following excellent open-source projects — many
 - [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)
 - [rl_sar: Unitree Sim-to-Real RL](https://github.com/unitreerobotics/rl_sar)
 - [Unitree app templates](https://github.com/unitreerobotics/unitree-app-templates)
+- [CSVEditor (G1 Pro Editor)](CSVEditor/README.md) - the built-in G1 motion data visualization & refinement tool
+
+Thanks also to the open-source technologies and data used across this workflow:
+
+- Simulation & training: [MuJoCo](https://mujoco.org), [PyTorch](https://pytorch.org), [pytorch3d](https://github.com/facebookresearch/pytorch3d), [rsl_rl](https://github.com/leggedrobotics/rsl_rl), [Weights & Biases](https://wandb.ai), [DPVO](https://github.com/princeton-vl/DPVO)
+- Body models & motion data: [SMPL-X](https://smpl-x.is.tue.mpg.de/) / [SMPL](https://smpl.is.tue.mpg.de/), [AMASS](https://amass.is.tue.mpg.de/), [LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset)
+- Model deployment: [ONNX](https://onnx.ai) / [ONNX Runtime](https://onnxruntime.ai/), [MNN](https://github.com/alibaba/MNN)
+- Desktop tooling: [PyQt5](https://www.riverbankcomputing.com/software/pyqt/), [pyqtgraph](https://www.pyqtgraph.org/), [librosa](https://librosa.org/)
+
+## 8. Disclaimer
+
+> **⚠️ WARNING**: This repository involves deploying motion policies on the real Unitree G1 robot, which is a high-risk operation.
+>
+> **We assume NO liability for any robot hardware damage or other losses caused by using any policy, code, or data provided in this repository.**
+>
+> **Always complete simulation validation (IsaacSim / MuJoCo) and verify that every configuration is correct BEFORE deploying on the real robot!**

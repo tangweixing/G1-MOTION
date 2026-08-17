@@ -24,16 +24,16 @@ G1-MOTION 是一个面向宇树 Unitree G1 机器人的「动作智能」全流�
 |---|---|---|
 | `GVHMR/` | ① 视频姿态提取 | 世界坐标人体运动恢复（重力视角），输出 SMPL-X 姿态 |
 | `GMR/` | ② 姿态映射重定位 | 通用运动重定向，把人体姿态映射到 G1 机器人 |
-| `unitree-app-templates/` | ③ 部署架构数据处理 / ⑨ 真机部署 | 适配宇树官方部署架构（g1_mimic_demo） |
 | `IsaacLab/` | ④ mimic 训练基座 | NVIDIA Isaac Lab 仿真框架（含 isaaclab_mimic） |
 | `whole_body_tracking/` | ④ 训练任务 / ⑦ 仿真验证 | G1 全身动作跟踪 RL 任务（rsl_rl），含运动数据 artifacts |
-| `rl_sar/` | ⑤ 训练执行 / ⑧ MuJoCo 仿真 | Unitree 的 Sim2Real / RL 部署框架 |
+| `rl_sar/` | ⑧ MuJoCo 仿真验证（运行已训练策略） | Unitree 的 Sim2Real 仿真验证与部署框架 |
 | `CSVEditor/` | 动作精修 | G1 动作数据可视化与精修工具（MuJoCo 预览、曲线编辑） |
 | `train_data/` | 数据 | 全部数据：csv / NPY / pt / onnx / MNN / pkl / 视频 |
+| `unitree-app-templates/` | ③ 部署架构数据处理 / ⑨ 真机部署 | 适配宇树官方部署架构（g1_mimic_demo），全流程终点 |
 
 ## 3. 环境要求与搭建
 
-以下操作均在 **5090 主机**（Ubuntu + NVIDIA GPU）上进行。
+以下操作除 ⑨ 真机部署外，均在 **5090 主机**（Ubuntu + NVIDIA GPU）上进行；⑨ 在**机器人二次开发版**上进行。
 
 | 用途 | 推荐环境 | 说明 |
 |---|---|---|
@@ -43,6 +43,7 @@ G1-MOTION 是一个面向宇树 Unitree G1 机器人的「动作智能」全流�
 | onnx 检查 / MNN 转换 | `env_isaaclab` | 含 `onnx`、`MNN`、`mnnconvert` |
 | onnxruntime 验证 | conda 环境 `teleopit` | 含 `onnxruntime` |
 | MuJoCo 仿真 | `rl_sar` 编译产物 | 见 `rl_sar/build.sh` |
+| 部署架构数据处理 / ⑨ 真机部署 | 机器人二次开发版（ARM64 Ubuntu）+ Docker ARM64 构建器 | 见 `unitree-app-templates/g1_mimic_demo/README_zh.md`；`deploy_template` 内 `./install.sh` 编译，或用 `docker_build_arm64.sh` 交叉编译 |
 
 > 各子项目均保留其原始 README / 安装文档，请以其为准。路径中的主机名、绝对路径需按你的环境修改。
 
@@ -55,9 +56,9 @@ G1-MOTION 是一个面向宇树 Unitree G1 机器人的「动作智能」全流�
 ```bash
 cd GVHMR
 # 单视频（-s 表示静态相机，跳过视觉里程计）
-python tools/demo/demo.py --video=<你的视频路径> -s
+python tools/demo/demo.py --video=<你的视频路径> 
 # 或批量处理整个文件夹
-python tools/demo/demo_folder.py -f <input_folder> -d <output_folder> -s
+python tools/demo/demo_folder.py -f <input_folder> -d <output_folder> 
 ```
 
 输出为 SMPL-X 姿态结果（如 `outputs/demo/<video>/hmr4d_results.pt`），供下一步重定向使用。
@@ -85,7 +86,7 @@ python scripts/batch_gmr_pkl_to_csv.py --folder <GMR 输出 pkl 所在文件夹>
 
 # csv 30Hz → 60Hz（部署运行时要求 60Hz）
 cd train_data/models_data/csv
-python resample_csv_generic.py --input <input_30hz.csv> --output <output_60hz.csv>   # 示例，参数以脚本为准
+python resample_csv_generic.py <input_30hz.csv> <output_60hz.csv> --orig-hz 30 --target-hz 60
 python check_csv_hz.py <output_60hz.csv>   # 校验帧率
 ```
 
@@ -125,8 +126,8 @@ python scripts/rsl_rl/train.py \
 用 `train_data/models_data/export_bow_clean_onnx.py` 将训练 checkpoint 导出为「干净」的 MLP ONNX：
 
 ```bash
-/home/zhoulin/miniconda3/envs/env_isaaclab/bin/python \
-    train_data/models_data/export_bow_clean_onnx.py \
+# 在含 torch/onnx 的环境中（如 conda activate env_isaaclab），于仓库根目录执行
+python train_data/models_data/export_bow_clean_onnx.py \
     --checkpoint whole_body_tracking/logs/rsl_rl/<run>/model_XXXX.pt \
     --output train_data/models_data/onnx/<video>_clean.onnx
 ```
@@ -146,9 +147,10 @@ nodes: 9, ops: {'Sub': 1, 'Div': 1, 'Gemm': 4, 'Elu': 3}
 ### ⑥ 数据格式转化及处理（onnx→mnn）+ 验证 MNN 与 ONNX 一致
 
 ```bash
-/home/zhoulin/miniconda3/envs/env_isaaclab/bin/mnnconvert -f ONNX \
-    --modelFile train_data/models_data/onnx/<video>_clean.onnx \
-    --MNNModel train_data/models_data/MNN/<video>_clean.mnn
+# 在含 MNN/mnnconvert 的环境中（如 conda activate env_isaaclab），于仓库根目录执行
+python train_data/models_data/onnx_to_mnn.py \
+    train_data/models_data/onnx/<video>_clean.onnx \
+    train_data/models_data/MNN/<video>_clean.mnn
 ```
 
 **验证 MNN 与 ONNX 一致**（以下引用喂给 AI 验证）：
@@ -303,3 +305,19 @@ cd unitree-app-templates/g1_mimic_demo/deploy_template
 - [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)
 - [rl_sar: Unitree Sim-to-Real RL](https://github.com/unitreerobotics/rl_sar)
 - [Unitree app templates](https://github.com/unitreerobotics/unitree-app-templates)
+- [CSVEditor（G1 Pro Editor）](CSVEditor/README.md) - 本仓库内置的 G1 动作数据可视化与精修工具
+
+同时感谢本仓库各环节依赖、使用的开源技术与数据：
+
+- 仿真与训练：[MuJoCo](https://mujoco.org)、[PyTorch](https://pytorch.org)、[pytorch3d](https://github.com/facebookresearch/pytorch3d)、[rsl_rl](https://github.com/leggedrobotics/rsl_rl)、[Weights & Biases](https://wandb.ai)、[DPVO](https://github.com/princeton-vl/DPVO)
+- 人体模型与动作数据：[SMPL-X](https://smpl-x.is.tue.mpg.de/) / [SMPL](https://smpl.is.tue.mpg.de/)、[AMASS](https://amass.is.tue.mpg.de/)、[LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset)
+- 模型部署：[ONNX](https://onnx.ai) / [ONNX Runtime](https://onnxruntime.ai/)、[MNN](https://github.com/alibaba/MNN)
+- 桌面工具：[PyQt5](https://www.riverbankcomputing.com/software/pyqt/)、[pyqtgraph](https://www.pyqtgraph.org/)、[librosa](https://librosa.org/)
+
+## 8. 免责声明
+
+> **⚠️ 警告**：本仓库涉及 Unitree G1 真机动作策略部署，属于高风险操作。
+>
+> **对于使用本仓库提供的任何策略、代码或数据所导致的机器硬件损坏或其他损失，本仓库概不负责。**
+>
+> **请务必在仿真验证（IsaacSim / MuJoCo）完成、且各项配置确认正确的情况下，再进行实机部署！**
