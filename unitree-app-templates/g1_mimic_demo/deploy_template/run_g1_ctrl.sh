@@ -3,4 +3,4 @@
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 cd ${SCRIPT_DIR}/out/bin
-./g1_ctrl -n lo
+./g1_ctrl -n eth0

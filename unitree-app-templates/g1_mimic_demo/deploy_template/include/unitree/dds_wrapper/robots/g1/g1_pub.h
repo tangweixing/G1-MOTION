@@ -45,7 +45,7 @@ private:
 class LowCmd : public RealTimePublisher<unitree_hg::msg::dds_::LowCmd_>
 {
 public:
-    LowCmd(std::string topic = "rt/lowcmd") : RealTimePublisher<MsgType>(topic)
+    LowCmd(std::string topic = "rt/user_lowcmd") : RealTimePublisher<MsgType>(topic) 
     {
     }
 

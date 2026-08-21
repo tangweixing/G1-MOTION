@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel
 import subprocess
 import uvicorn
+import os
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from config import *
@@ -103,4 +104,4 @@ if __name__ == '__main__':
         start_realtime([])
         output = read_output()
 
-    uvicorn.run('cmd_server:app', host='0.0.0.0', port=80, log_level='info')
+    uvicorn.run('cmd_server:app', host='0.0.0.0', port=int(os.environ.get("PORT", "80")), log_level='info')

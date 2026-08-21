@@ -1,6 +1,7 @@
 # 执行文件
 
-EXECUTABLE_BIN = "/workspace/app/g1/run_g1_ctrl.sh"
+import os
+EXECUTABLE_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_g1_ctrl.sh")
 
 REALTIME=True
 
