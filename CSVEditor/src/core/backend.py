@@ -11,7 +11,7 @@ from scipy.spatial.transform import Rotation as R
 from scipy.spatial.transform import Slerp
 
 # 导入配置
-from src.config import CSV_JOINT_NAMES
+from src.config import CSV_JOINT_NAMES, ROBOT_FPS
 from src.utils import parse_bvh # 导入新工具
 from src.config import SMPL_PARENTS # 导入默认SMPL关系
 
@@ -674,8 +674,84 @@ class G1Backend(QObject):
             # 刷新计算
             mujoco.mj_forward(self.model, self.data)
 
-    # === 核心：数据代理层 ===
+    # === [新增] One Euro 自适应滤波（去抖且保留幅度）===
+    @staticmethod
+    def _one_euro_fwd(x, min_cutoff, beta, dcutoff, dt):
+        """One Euro 单向传递（因果）。"""
+        n = len(x)
+        out = np.empty(n)
+        if n == 0:
+            return out
 
+        def sf(te, cutoff):
+            tau = 1.0 / (2.0 * np.pi * cutoff)
+            return 1.0 / (1.0 + tau / te)
+
+        prev_x = x[0]
+        prev_dx = 0.0
+        out[0] = x[0]
+        for i in range(1, n):
+            dx = (x[i] - prev_x) / dt
+            a_d = sf(dt, dcutoff)
+            prev_dx = a_d * dx + (1.0 - a_d) * prev_dx
+            cutoff = min_cutoff + beta * abs(prev_dx)
+            a = sf(dt, cutoff)
+            prev_x = a * x[i] + (1.0 - a) * prev_x
+            out[i] = prev_x
+        return out
+
+    def _one_euro(self, x, min_cutoff, beta, dcutoff, dt=None):
+        """双向 One Euro（正反各一遍），离线平滑无相位滞后，更接近官方 policy 那种稳而顺的效果。"""
+        if dt is None:
+            dt = 1.0 / ROBOT_FPS
+        fwd = self._one_euro_fwd(np.asarray(x, dtype=float), min_cutoff, beta, dcutoff, dt)
+        bwd = self._one_euro_fwd(fwd[::-1], min_cutoff, beta, dcutoff, dt)[::-1]
+        return bwd
+
+    def stabilize_global(self, min_cutoff=0.8, beta=0.7, dcutoff=1.0, z_mean_target=None):
+        """
+        一键全局稳定：对整段动作同时应用 One Euro 自适应滤波
+        - Root 位置 XYZ (列 0-2)
+        - Root 旋转 Rxyz (列 3-6，四元数转欧拉解包后滤波再转回)
+        - 全部 29 DOF 关节 (列 7+)
+        自适应特性：静止/慢速时强去抖，快速/大幅度动作时弱平滑，保留幅度。
+        z_mean_target: 若指定，则把 Root_Pos_Z 的整段均值归一为该值（对齐官方 policy 高度）。
+        """
+        if self.df is None or len(self.df) < 2:
+            return False
+        self.snapshot()
+
+        data = self.df.values.astype(float)
+        n_frames = len(data)
+
+        # 1. Root 旋转：四元数 -> 欧拉(解包) -> One Euro -> 四元数
+        quats_wxyz = data[:, 3:7].copy()
+        quats_xyzw = np.roll(quats_wxyz, -1, axis=1)   # WXYZ -> XYZW
+        eulers = R.from_quat(quats_xyzw).as_euler('XYZ', degrees=False)
+        eulers = np.unwrap(eulers, axis=0)
+        eulers_sm = np.column_stack([
+            self._one_euro(eulers[:, i], min_cutoff, beta, dcutoff) for i in range(3)
+        ])
+        new_quats_xyzw = R.from_euler('XYZ', eulers_sm).as_quat()
+        data[:, 3:7] = np.roll(new_quats_xyzw, 1, axis=1)   # XYZW -> WXYZ
+
+        # 2. Root 位置 XYZ
+        for c in range(3):
+            data[:, c] = self._one_euro(data[:, c], min_cutoff, beta, dcutoff)
+
+        # 2.5 Root_Pos_Z 高度对齐官方（均值归一）
+        if z_mean_target is not None:
+            data[:, 2] = data[:, 2] - data[:, 2].mean() + z_mean_target
+
+        # 3. 全部关节 DOF
+        for c in range(7, data.shape[1]):
+            data[:, c] = self._one_euro(data[:, c], min_cutoff, beta, dcutoff)
+
+        self.df = pd.DataFrame(data)
+        self.modified_frames.update(range(n_frames))
+        return True
+
+    # === 核心：数据代理层 ===
     def get_channel_data(self, ui_idx):
         """根据 UI 索引获取曲线数据"""
         if self.df is None: return np.array([])

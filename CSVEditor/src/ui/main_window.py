@@ -261,6 +261,36 @@ class MainWindow(QMainWindow):
         g_batch.setLayout(l_batch)
         tb_layout.addWidget(g_batch)
 
+        # D. 一键全局稳定组 (新增)
+        g_stab = QGroupBox("一键全局稳定 (29 DOF + XYZ + Rxyz)")
+        l_stab = QVBoxLayout()
+        h_stab_params = QHBoxLayout()
+        h_stab_params.addWidget(QLabel("平滑:"))
+        self.spin_stab_mincut = QDoubleSpinBox(); self.spin_stab_mincut.setRange(0.1, 5.0); self.spin_stab_mincut.setDecimals(2); self.spin_stab_mincut.setValue(0.8)
+        self.spin_stab_mincut.setToolTip("截止频率(Hz)，越低越平滑；快速动作时自动放宽以保留幅度")
+        h_stab_params.addWidget(self.spin_stab_mincut)
+        h_stab_params.addWidget(QLabel("保幅度:"))
+        self.spin_stab_beta = QDoubleSpinBox(); self.spin_stab_beta.setRange(0.0, 5.0); self.spin_stab_beta.setDecimals(2); self.spin_stab_beta.setValue(0.7)
+        self.spin_stab_beta.setToolTip("速度系数，越大越保留快速/大幅度动作")
+        h_stab_params.addWidget(self.spin_stab_beta)
+        l_stab.addLayout(h_stab_params)
+        # Root_Pos_Z 高度对齐官方
+        h_stab_z = QHBoxLayout()
+        self.chk_stab_z = QCheckBox("Root_Pos_Z 对齐官方")
+        self.chk_stab_z.setChecked(True)
+        self.chk_stab_z.setToolTip("将整段 Root_Pos_Z 的均值归一到目标高度，对齐官方 Gangnam policy CSV")
+        h_stab_z.addWidget(self.chk_stab_z)
+        self.spin_stab_z = QDoubleSpinBox(); self.spin_stab_z.setRange(0.0, 2.0); self.spin_stab_z.setDecimals(3); self.spin_stab_z.setValue(0.782)
+        self.spin_stab_z.setToolTip("目标高度(官方均值 0.782，范围 0.635-0.882)")
+        h_stab_z.addWidget(self.spin_stab_z)
+        l_stab.addLayout(h_stab_z)
+        btn_stab = QPushButton("🌀 一键全局稳定 (One Euro)")
+        btn_stab.setToolTip("对整段动作的 Root XYZ、Root 旋转(Rxyz) 和全部 29 DOF 同时应用 One Euro 自适应滤波：去抖、更丝滑、保留该有的幅度；可选对齐 Root_Pos_Z 高度")
+        btn_stab.clicked.connect(self.apply_global_stabilize)
+        l_stab.addWidget(btn_stab)
+        g_stab.setLayout(l_stab)
+        tb_layout.addWidget(g_stab)
+
         tb_layout.addStretch() # 底部留白
         self.tabs.addTab(tab_tools, "🛠️ 工具")
         
@@ -394,6 +424,43 @@ class MainWindow(QMainWindow):
             avg_array = np.full(len(data_chunk), avg_value)
             self.backend.set_channel_data(col, avg_array, s, e)
             self.refresh_ui("Applied Average Smooth (too short for SavGol)")
+
+    # === [新增] 一键全局稳定 ===
+    def apply_global_stabilize(self):
+        """对整段动作的 Root XYZ、Root 旋转(Rxyz) 和全部 29 DOF 同时应用 One Euro 滤波"""
+        if self.backend.df is None or len(self.backend.df) == 0:
+            QMessageBox.warning(self, "提示", "请先加载 CSV 数据")
+            return
+
+        reply = QMessageBox.question(
+            self, "确认全局稳定",
+            "将对整段动作的 Root XYZ、Root 旋转(Rxyz) 和全部 29 DOF 关节\n"
+            "同时应用 One Euro 自适应滤波：去抖、更丝滑、保留动作幅度。\n\n"
+            "作用于整段全局，可通过 Ctrl+Z 撤销。是否继续？",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        self.status_bar.showMessage("正在全局稳定，请稍候...")
+        QApplication.processEvents()
+
+        z_target = self.spin_stab_z.value() if self.chk_stab_z.isChecked() else None
+        ok = self.backend.stabilize_global(
+            min_cutoff=self.spin_stab_mincut.value(),
+            beta=self.spin_stab_beta.value(),
+            z_mean_target=z_target,
+        )
+        if ok:
+            if self.graph.selected_joint_idx is not None:
+                self.graph.update_curves([self.graph.selected_joint_idx])
+            if z_target is not None:
+                z_mean = self.backend.df.iloc[:, 2].mean()
+                self.refresh_ui(f"已应用 One Euro 全局稳定 + Z高度对齐 (均值={z_mean:.3f})")
+            else:
+                self.refresh_ui("已应用 One Euro 全局稳定 (29 DOF + XYZ + Rxyz)")
+        else:
+            QMessageBox.warning(self, "错误", "全局稳定失败：数据为空或帧数不足")
 
     # --- Spline Functions ---
     def toggle_spline_mode(self):
