@@ -33,9 +33,9 @@ FSM:
     # policy_dir: ../../../logs/rsl_rl/unitree_g1_29dof_velocity
   Mimic:
     fps: 60
-    motion_file: config/policy/mimic/video7_fix/params/video7_fix_60hz.csv
-    policy_dir: config/policy/mimic/video7_fix/
-    policy_file: config/policy/mimic/video7_fix/exported/video7_fix_clean.mnn
+    motion_file: config/policy/mimic/jixiewu2_fix/params/jixiewu2_fix_60hz.csv
+    policy_dir: config/policy/mimic/jixiewu2_fix/
+    policy_file: config/policy/mimic/jixiewu2_fix/exported/jixiewu2_fix_clean.mnn           
     time_start: 0
-    time_end: 26.92
+    time_end: 12.4    
 

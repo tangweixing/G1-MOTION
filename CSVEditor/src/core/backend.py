@@ -9,6 +9,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 import librosa # 引入音频库
 from scipy.spatial.transform import Rotation as R
 from scipy.spatial.transform import Slerp
+from scipy.interpolate import PchipInterpolator
 
 # 导入配置
 from src.config import CSV_JOINT_NAMES, ROBOT_FPS
@@ -750,6 +751,66 @@ class G1Backend(QObject):
         self.df = pd.DataFrame(data)
         self.modified_frames.update(range(n_frames))
         return True
+
+    # === [新增] 一键延长动作（全局时间拉伸，动作形状不变）===
+    def stretch_global(self, target_frames=None, factor=None):
+        """
+        把整段动作在时间轴上重采样拉伸到 target_frames（或当前帧数 * factor）。
+        - Root 位置 XYZ / 全部关节 DOF: PCHIP 保形插值（不改变动作形状，只放慢节奏）
+        - Root 四元数: Slerp 球面插值
+        返回新帧数，失败返回 False。
+        """
+        if self.df is None or len(self.df) < 2:
+            return False
+
+        n = len(self.df)
+        if factor is not None:
+            m = int(round(n * factor))
+        else:
+            m = int(target_frames)
+        if m < 2:
+            return False
+        # 已经是目标长度则不做任何事
+        if m == n:
+            return n
+
+        self.snapshot()
+
+        data = self.df.values.astype(float)
+        old_t = np.linspace(0.0, 1.0, n)
+        new_t = np.linspace(0.0, 1.0, m)
+        out = np.empty((m, data.shape[1]))
+
+        # 1. Root 位置 XYZ (PCHIP 保形)
+        for c in range(3):
+            interp = PchipInterpolator(old_t, data[:, c])
+            out[:, c] = interp(new_t)
+
+        # 2. Root 四元数 (Slerp)
+        quats_wxyz = data[:, 3:7].copy()
+        quats_xyzw = np.roll(quats_wxyz, -1, axis=1)   # WXYZ -> XYZW
+        norms = np.linalg.norm(quats_xyzw, axis=1, keepdims=True)
+        norms[norms < 1e-8] = 1.0
+        quats_xyzw /= norms
+        try:
+            slerp = Slerp(old_t, R.from_quat(quats_xyzw))
+            new_quats_xyzw = slerp(new_t).as_quat()
+        except Exception:
+            # 极端情况 (如重复时间点) 退化为线性插值后归一化
+            new_quats_xyzw = np.column_stack([
+                np.interp(new_t, old_t, quats_xyzw[:, i]) for i in range(4)
+            ])
+            new_quats_xyzw /= np.linalg.norm(new_quats_xyzw, axis=1, keepdims=True)
+        out[:, 3:7] = np.roll(new_quats_xyzw, 1, axis=1)   # XYZW -> WXYZ
+
+        # 3. 全部关节 DOF (PCHIP 保形)
+        for c in range(7, data.shape[1]):
+            interp = PchipInterpolator(old_t, data[:, c])
+            out[:, c] = interp(new_t)
+
+        self.df = pd.DataFrame(out)
+        self.modified_frames.update(range(m))
+        return m
 
     # === 核心：数据代理层 ===
     def get_channel_data(self, ui_idx):

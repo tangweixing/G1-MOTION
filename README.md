@@ -27,9 +27,9 @@ G1-MOTION 是一个面向宇树 Unitree G1 机器人的「动作智能」全流�
 | `IsaacLab/` | ④ mimic 训练基座 | NVIDIA Isaac Lab 仿真框架（含 isaaclab_mimic） |
 | `whole_body_tracking/` | ④ 训练任务 / ⑦ 仿真验证 | G1 全身动作跟踪 RL 任务（rsl_rl），含运动数据 artifacts |
 | `rl_sar/` | ⑧ MuJoCo 仿真验证（运行已训练策略） | Unitree 的 Sim2Real 仿真验证与部署框架 |
-| `CSVEditor/` | 动作精修 | G1 动作数据可视化与精修工具（MuJoCo 预览、曲线编辑） |
+| `CSVEditor/` | 动作精修 | G1 动作数据可视化与精修工具（MuJoCo 预览、曲线编辑、One Euro 全局稳定、全局时间拉伸） |
 | `train_data/` | 数据 | 全部数据：csv / NPY / pt / onnx / MNN / pkl / 视频 |
-| `unitree-app-templates/` | ③ 部署架构数据处理 / ⑨ 真机部署 | 适配宇树官方部署架构（g1_mimic_demo），全流程终点 |
+| `unitree-app-templates/` | ③ 部署架构数据处理 / ⑨ 真机部署 | 适配宇树官方部署架构（g1_mimic_demo），全流程终点；另含 `G1_joystick` 遥控器多策略控制器与 `G1_teach_motion` 示教录制回放工具 |
 
 ## 3. 环境要求与搭建
 
@@ -270,6 +270,13 @@ cd unitree-app-templates/g1_mimic_demo/deploy_template
 ./run_g1_ctrl.sh
 ```
 
+> `deploy_template/config/policy/mimic/` 下已附带多个已训练验证的动作策略（box / bow / LeftPunch / RightPunch_fix / Kungfu3_fix / jixiewu1_fix / jixiewu2_fix / su / video9~28_fix 等），换策略只需按上面的方式修改 `config.yaml` 中 `FSM.Mimic` 的三个路径和 `time_end`。
+
+### ⑨+ 进阶部署工具
+
+- **遥控器多策略控制器 — `unitree-app-templates/G1_joystick/`**：从 g1_mimic_demo 剥离的独立项目，「一个二进制 + 一份配置」，通过官方遥控器组合键（如 `F1+Y` 拳击、`↑+X` 功夫）选择并运行 16 个 mimic 策略，支持 BGM 与动作同起同停、双击 Start 立即打断、姿态/DDS 断连多重保护、systemd 开机自启动。自带 MNN/SDK 运行时，整个目录拷到 29-DoF G1 上直接 `./run.sh` 即可。详见 [G1_joystick/README.md](unitree-app-templates/G1_joystick/README.md)。
+- **示教录制回放工具 — `unitree-app-templates/G1_teach_motion/`**：不依赖手机 App 的 G1 动作录制/示教/回放工具。录制采 `rt/lowstate`（500Hz）、回放走 `rt/arm_sdk`（与官方同源），`teach` 零力矩拖动示教、`record` 翻录 App 内置动作、`play` 回放（支持 `--loop` / `--speed` 变速）、`convert` 转官方 `motion.seq` 格式。详见 [G1_teach_motion/README_zh.md](unitree-app-templates/G1_teach_motion/README_zh.md)。
+
 ## 5. 大文件 / 许可资产获取说明
 
 以下文件因体积大或受许可协议保护，**未随仓库分发**，使用对应阶段前请先获取：
@@ -305,7 +312,12 @@ cd unitree-app-templates/g1_mimic_demo/deploy_template
 - [NVIDIA Isaac Lab](https://github.com/isaac-sim/IsaacLab)
 - [rl_sar: Unitree Sim-to-Real RL](https://github.com/unitreerobotics/rl_sar)
 - [Unitree app templates](https://github.com/unitreerobotics/unitree-app-templates)
-- [CSVEditor（G1 Pro Editor）](CSVEditor/README.md) - 本仓库内置的 G1 动作数据可视化与精修工具
+- [CSVEditor（G1 Pro Editor）](CSVEditor/README.md) - 本仓库内置的 G1 动作数据可视化与精修工具（含 MuJoCo 预览、One Euro 全局稳定、全局时间拉伸等一键处理）
+
+另含两个本仓库自主开发的部署侧工具：
+
+- [G1_joystick](unitree-app-templates/G1_joystick/README.md) — 官方遥控器多策略控制器（组合键切换策略 + BGM 同步 + 安全打断）
+- [G1_teach_motion](unitree-app-templates/G1_teach_motion/README_zh.md) — G1 拖动示教 / 录制 / 回放工具（无需手机 App）
 
 同时感谢本仓库各环节依赖、使用的开源技术与数据：
 

@@ -10,3 +10,5 @@ out
 production
 .vscode
 .codex
+.claude
+.claude_tmp

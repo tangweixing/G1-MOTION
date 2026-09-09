@@ -22,3 +22,13 @@ app_out/
 *.log
 wandb/
 logs/
+
+# Claude Code 本地配置
+.claude/
+.claude_tmp/
+
+# 误拷贝的嵌套项目副本（勿提交）
+CSVEditor/CSVEditor/
+
+# 打包归档
+*.tar.gz

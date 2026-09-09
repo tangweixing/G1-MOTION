@@ -57,7 +57,8 @@ class MainWindow(QMainWindow):
                 self.graph.region.setRegion([0, frames//5])
                 self.update_frame(0)
                 self.status_bar.showMessage(f"Loaded Robot Data: {frames} frames.")
-        
+                self.update_stretch_preview()
+
         # 2. 根据配置加载参考动作 (SMPL vs BVH)
         # 定义加载函数以避免重复代码
         def try_load_smpl():
@@ -171,7 +172,84 @@ class MainWindow(QMainWindow):
         play_ctrl.addWidget(self.lbl_frame)
         l_layout.addLayout(play_ctrl)
         splitter.addWidget(left_container)
-        
+
+        # === Middle: 全局处理侧边栏 (作用于整段动作) ===
+        self.global_panel = QFrame(); self.global_panel.setFrameShape(QFrame.StyledPanel)
+        self.global_panel.setMinimumWidth(240); self.global_panel.setMaximumWidth(320)
+        g_layout = QVBoxLayout(self.global_panel)
+        g_title = QLabel("🌐 全局处理"); g_title.setStyleSheet("font-weight: bold;")
+        g_layout.addWidget(g_title)
+        g_hint = QLabel("以下操作作用于整段动作\n(可通过 Ctrl+Z 撤销)")
+        g_hint.setWordWrap(True)
+        g_layout.addWidget(g_hint)
+
+        # A. 一键延长动作组
+        g_stretch = QGroupBox("⏱ 一键延长动作")
+        l_stretch = QVBoxLayout()
+
+        self.lbl_stretch_info = QLabel("当前: -- 帧 / -- s")
+        l_stretch.addWidget(self.lbl_stretch_info)
+
+        h_mode = QHBoxLayout()
+        h_mode.addWidget(QLabel("方式:"))
+        self.cmb_stretch_mode = QComboBox()
+        self.cmb_stretch_mode.addItems(["延长倍数 (×)", "目标时长 (秒)", "目标帧数"])
+        self.cmb_stretch_mode.currentIndexChanged.connect(self.on_stretch_mode_changed)
+        h_mode.addWidget(self.cmb_stretch_mode, stretch=1)
+        l_stretch.addLayout(h_mode)
+
+        h_val = QHBoxLayout()
+        h_val.addWidget(QLabel("数值:"))
+        self.spin_stretch_val = QDoubleSpinBox(); self.spin_stretch_val.setDecimals(2)
+        self.spin_stretch_val.valueChanged.connect(self.update_stretch_preview)
+        h_val.addWidget(self.spin_stretch_val, stretch=1)
+        l_stretch.addLayout(h_val)
+
+        self.lbl_stretch_preview = QLabel("将变为: -- 帧 / -- s")
+        self.lbl_stretch_preview.setStyleSheet("color: orange;")
+        self.lbl_stretch_preview.setWordWrap(True)
+        l_stretch.addWidget(self.lbl_stretch_preview)
+
+        btn_stretch = QPushButton("🐢 一键延长动作")
+        btn_stretch.setToolTip("把整段动作在时间轴上拉伸：位置/关节用保形插值(PCHIP)、Root旋转用Slerp。\n动作本身形状不变，只是整体放慢/延长。")
+        btn_stretch.clicked.connect(self.apply_global_stretch)
+        l_stretch.addWidget(btn_stretch)
+        g_stretch.setLayout(l_stretch)
+        g_layout.addWidget(g_stretch)
+
+        # B. 一键全局稳定组 (从工具 Tab 迁移而来)
+        g_stab = QGroupBox("🌀 一键全局稳定 (29 DOF + XYZ + Rxyz)")
+        l_stab = QVBoxLayout()
+        h_stab_params = QHBoxLayout()
+        h_stab_params.addWidget(QLabel("平滑:"))
+        self.spin_stab_mincut = QDoubleSpinBox(); self.spin_stab_mincut.setRange(0.1, 5.0); self.spin_stab_mincut.setDecimals(2); self.spin_stab_mincut.setValue(0.8)
+        self.spin_stab_mincut.setToolTip("截止频率(Hz)，越低越平滑；快速动作时自动放宽以保留幅度")
+        h_stab_params.addWidget(self.spin_stab_mincut)
+        h_stab_params.addWidget(QLabel("保幅度:"))
+        self.spin_stab_beta = QDoubleSpinBox(); self.spin_stab_beta.setRange(0.0, 5.0); self.spin_stab_beta.setDecimals(2); self.spin_stab_beta.setValue(0.7)
+        self.spin_stab_beta.setToolTip("速度系数，越大越保留快速/大幅度动作")
+        h_stab_params.addWidget(self.spin_stab_beta)
+        l_stab.addLayout(h_stab_params)
+        # Root_Pos_Z 高度对齐官方
+        h_stab_z = QHBoxLayout()
+        self.chk_stab_z = QCheckBox("Root_Pos_Z 对齐官方")
+        self.chk_stab_z.setChecked(True)
+        self.chk_stab_z.setToolTip("将整段 Root_Pos_Z 的均值归一到目标高度，对齐官方 Gangnam policy CSV")
+        h_stab_z.addWidget(self.chk_stab_z)
+        self.spin_stab_z = QDoubleSpinBox(); self.spin_stab_z.setRange(0.0, 2.0); self.spin_stab_z.setDecimals(3); self.spin_stab_z.setValue(0.782)
+        self.spin_stab_z.setToolTip("目标高度(官方均值 0.782，范围 0.635-0.882)")
+        h_stab_z.addWidget(self.spin_stab_z)
+        l_stab.addLayout(h_stab_z)
+        btn_stab = QPushButton("🌀 一键全局稳定 (One Euro)")
+        btn_stab.setToolTip("对整段动作的 Root XYZ、Root 旋转(Rxyz) 和全部 29 DOF 同时应用 One Euro 自适应滤波：去抖、更丝滑、保留该有的幅度；可选对齐 Root_Pos_Z 高度")
+        btn_stab.clicked.connect(self.apply_global_stabilize)
+        l_stab.addWidget(btn_stab)
+        g_stab.setLayout(l_stab)
+        g_layout.addWidget(g_stab)
+
+        g_layout.addStretch()
+        splitter.addWidget(self.global_panel)
+
         # === Right ===
         right_container = QFrame(); right_container.setFrameShape(QFrame.StyledPanel); r_layout = QVBoxLayout(right_container)
         
@@ -261,36 +339,6 @@ class MainWindow(QMainWindow):
         g_batch.setLayout(l_batch)
         tb_layout.addWidget(g_batch)
 
-        # D. 一键全局稳定组 (新增)
-        g_stab = QGroupBox("一键全局稳定 (29 DOF + XYZ + Rxyz)")
-        l_stab = QVBoxLayout()
-        h_stab_params = QHBoxLayout()
-        h_stab_params.addWidget(QLabel("平滑:"))
-        self.spin_stab_mincut = QDoubleSpinBox(); self.spin_stab_mincut.setRange(0.1, 5.0); self.spin_stab_mincut.setDecimals(2); self.spin_stab_mincut.setValue(0.8)
-        self.spin_stab_mincut.setToolTip("截止频率(Hz)，越低越平滑；快速动作时自动放宽以保留幅度")
-        h_stab_params.addWidget(self.spin_stab_mincut)
-        h_stab_params.addWidget(QLabel("保幅度:"))
-        self.spin_stab_beta = QDoubleSpinBox(); self.spin_stab_beta.setRange(0.0, 5.0); self.spin_stab_beta.setDecimals(2); self.spin_stab_beta.setValue(0.7)
-        self.spin_stab_beta.setToolTip("速度系数，越大越保留快速/大幅度动作")
-        h_stab_params.addWidget(self.spin_stab_beta)
-        l_stab.addLayout(h_stab_params)
-        # Root_Pos_Z 高度对齐官方
-        h_stab_z = QHBoxLayout()
-        self.chk_stab_z = QCheckBox("Root_Pos_Z 对齐官方")
-        self.chk_stab_z.setChecked(True)
-        self.chk_stab_z.setToolTip("将整段 Root_Pos_Z 的均值归一到目标高度，对齐官方 Gangnam policy CSV")
-        h_stab_z.addWidget(self.chk_stab_z)
-        self.spin_stab_z = QDoubleSpinBox(); self.spin_stab_z.setRange(0.0, 2.0); self.spin_stab_z.setDecimals(3); self.spin_stab_z.setValue(0.782)
-        self.spin_stab_z.setToolTip("目标高度(官方均值 0.782，范围 0.635-0.882)")
-        h_stab_z.addWidget(self.spin_stab_z)
-        l_stab.addLayout(h_stab_z)
-        btn_stab = QPushButton("🌀 一键全局稳定 (One Euro)")
-        btn_stab.setToolTip("对整段动作的 Root XYZ、Root 旋转(Rxyz) 和全部 29 DOF 同时应用 One Euro 自适应滤波：去抖、更丝滑、保留该有的幅度；可选对齐 Root_Pos_Z 高度")
-        btn_stab.clicked.connect(self.apply_global_stabilize)
-        l_stab.addWidget(btn_stab)
-        g_stab.setLayout(l_stab)
-        tb_layout.addWidget(g_stab)
-
         tb_layout.addStretch() # 底部留白
         self.tabs.addTab(tab_tools, "🛠️ 工具")
         
@@ -340,7 +388,7 @@ class MainWindow(QMainWindow):
         
         r_layout.addWidget(self.tabs)
         splitter.addWidget(right_container)
-        splitter.setStretchFactor(0, 5); splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(0, 5); splitter.setStretchFactor(1, 0); splitter.setStretchFactor(2, 1)
         self.status_bar = self.statusBar()
         
         # Shortcuts
@@ -350,6 +398,9 @@ class MainWindow(QMainWindow):
         # 新增：左右方向键控制帧跳转
         QShortcut(QKeySequence(Qt.Key_Left), self).activated.connect(lambda: self.jump(-1))
         QShortcut(QKeySequence(Qt.Key_Right), self).activated.connect(lambda: self.jump(1))
+
+        # 初始化延长动作面板的范围/默认值
+        self.on_stretch_mode_changed()
 
     # === Interaction Logic ===
     def toggle_ghost(self, state):
@@ -462,6 +513,95 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.warning(self, "错误", "全局稳定失败：数据为空或帧数不足")
 
+    # === [新增] 一键延长动作 ===
+    def on_stretch_mode_changed(self):
+        """切换延长方式时，调整数值框的范围和默认值"""
+        mode = self.cmb_stretch_mode.currentIndex()
+        self.spin_stretch_val.blockSignals(True)
+        if mode == 0:      # 延长倍数
+            self.spin_stretch_val.setRange(1.0, 10.0); self.spin_stretch_val.setSingleStep(0.1); self.spin_stretch_val.setValue(1.5)
+        elif mode == 1:    # 目标时长 (秒)
+            self.spin_stretch_val.setRange(0.1, 3600.0); self.spin_stretch_val.setSingleStep(0.5); self.spin_stretch_val.setValue(15.0)
+        else:              # 目标帧数
+            self.spin_stretch_val.setRange(2, 999999); self.spin_stretch_val.setSingleStep(10); self.spin_stretch_val.setValue(300)
+        self.spin_stretch_val.blockSignals(False)
+        self.update_stretch_preview()
+
+    def _get_stretch_target_frames(self):
+        """根据当前模式和数值，计算目标帧数；数据未加载返回 None"""
+        if self.backend.df is None or len(self.backend.df) == 0:
+            return None
+        n = len(self.backend.df)
+        mode = self.cmb_stretch_mode.currentIndex()
+        val = self.spin_stretch_val.value()
+        if mode == 0:
+            return int(round(n * val))
+        elif mode == 1:
+            return int(round(val * ROBOT_FPS))
+        else:
+            return int(val)
+
+    def update_stretch_preview(self):
+        """刷新『当前/将变为』两行信息"""
+        # 当前信息
+        if self.backend.df is not None and len(self.backend.df) > 0:
+            n = len(self.backend.df)
+            self.lbl_stretch_info.setText(f"当前: {n} 帧 / {n / ROBOT_FPS:.2f} s")
+        else:
+            self.lbl_stretch_info.setText("当前: -- 帧 / -- s")
+
+        # 预览信息
+        m = self._get_stretch_target_frames()
+        if m is not None and self.backend.df is not None and len(self.backend.df) > 0:
+            n = len(self.backend.df)
+            factor = m / n
+            self.lbl_stretch_preview.setText(f"将变为: {m} 帧 / {m / ROBOT_FPS:.2f} s (×{factor:.2f})")
+        else:
+            self.lbl_stretch_preview.setText("将变为: -- 帧 / -- s")
+
+    def apply_global_stretch(self):
+        """把整段动作在时间轴上拉伸延长（不改变动作形状）"""
+        if self.backend.df is None or len(self.backend.df) < 2:
+            QMessageBox.warning(self, "提示", "请先加载 CSV 数据 (至少 2 帧)")
+            return
+
+        n = len(self.backend.df)
+        m = self._get_stretch_target_frames()
+        if m is None or m < 2:
+            QMessageBox.warning(self, "提示", "目标帧数无效")
+            return
+        if m <= n:
+            reply = QMessageBox.question(
+                self, "确认缩短动作",
+                f"目标帧数 ({m}) 不大于当前帧数 ({n})，这会【加快/缩短】动作。\n\n是否继续？",
+                QMessageBox.Yes | QMessageBox.No
+            )
+            if reply != QMessageBox.Yes:
+                return
+        else:
+            reply = QMessageBox.question(
+                self, "确认延长动作",
+                f"将把动作从 {n} 帧 ({n / ROBOT_FPS:.2f}s) 延长到 {m} 帧 ({m / ROBOT_FPS:.2f}s)。\n"
+                f"动作本身形状不变，只整体放慢节奏。可通过 Ctrl+Z 撤销。\n\n是否继续？",
+                QMessageBox.Yes | QMessageBox.No
+            )
+            if reply != QMessageBox.Yes:
+                return
+
+        self.status_bar.showMessage("正在延长动作，请稍候...")
+        QApplication.processEvents()
+
+        result = self.backend.stretch_global(target_frames=m)
+        if result:
+            # 帧数变了，走结构刷新 (含选区/滑块范围修正)
+            self.graph.clear_highlights()
+            self.refresh_ui_structure(f"已延长动作至 {m} 帧")
+            new_idx = min(self.current_frame, m - 1)
+            self.update_frame(new_idx)
+            self.update_stretch_preview()
+        else:
+            QMessageBox.warning(self, "错误", "延长动作失败：数据为空或帧数不足")
+
     # --- Spline Functions ---
     def toggle_spline_mode(self):
         if self.graph.selected_joint_idx is None:
@@ -566,6 +706,7 @@ class MainWindow(QMainWindow):
                     
                 self.update_frame(0)
                 self.status_bar.showMessage(f"Loaded Robot Data: {frames} frames.")
+                self.update_stretch_preview()
             else:
                 QMessageBox.warning(self, "Error", "Failed to load CSV or map joints.")
 
@@ -659,7 +800,10 @@ class MainWindow(QMainWindow):
         # 5. 强制刷新曲线
         if self.graph.selected_joint_idx is not None:
             self.graph.update_curves([self.graph.selected_joint_idx])
-            
+
+        # 6. 刷新全局面板的帧数信息
+        self.update_stretch_preview()
+
         self.status_bar.showMessage(f"{status_msg} (总帧数: {self.total_frames})")
 
     def update_smpl_offset(self, axis, value):

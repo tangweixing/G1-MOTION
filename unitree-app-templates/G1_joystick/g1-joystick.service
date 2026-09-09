@@ -1,0 +1,28 @@
+[Unit]
+Description=G1 Joystick multi-policy controller (G1_joystick, BGM synced)
+Documentation=file:///home/unitree/huang/unitree-app-templates/G1_joystick/README.md
+# 等网络（DDS 走 eth0）和官方服务起来
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=unitree
+Group=unitree
+WorkingDirectory=/home/unitree/huang/unitree-app-templates/G1_joystick
+# 开机后再等 15s，让官方运控/DDS 服务完全就绪
+ExecStartPre=/bin/sleep 15
+ExecStart=/bin/bash /home/unitree/huang/unitree-app-templates/G1_joystick/run.sh
+# run.sh 前台跑 g1_ctrl（taskset -c 4-7），后台带 music_helper.py，
+# systemd cgroup 会把两者一并管理；run.sh 的 trap 退出时也会杀掉 helper
+KillMode=control-group
+Restart=on-failure
+RestartSec=10
+StartLimitIntervalSec=120
+StartLimitBurst=5
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
